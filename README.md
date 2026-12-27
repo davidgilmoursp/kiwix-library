@@ -85,7 +85,7 @@ Then:
   (keep `:ro` on the kiwix service) and the published port of the library service ("<port>:8080").
   Leave the internal port 8080 and the other settings alone.
 - Make sure the books folder exists and the containers can write to it. The library service writes
-  library.xml, downloads and converted EPUBs there.
+  library.opds, downloads and converted EPUBs there.
 - Run `docker compose up -d --build`. The build downloads zimwriterfs from download.openzim.org and
   Python packages from PyPI, so it needs internet access.
 - Check that it works:
@@ -93,7 +93,7 @@ Then:
   - `docker logs kiwix-library` shows "listening on 8080".
   - `curl -s http://localhost:<port>/ | head` returns the Home page.
   - `curl -s "http://localhost:<port>/catalog/v2/entries?count=1"` returns XML, which means kiwix-serve answers.
-    It waits until library.xml exists, so give it a minute on first start.
+    It waits until library.opds exists, so give it a minute on first start.
 - If something fails, read the logs of both containers, fix the cause and try again. Don't delete or
   move anything in the books folder.
 
@@ -119,7 +119,7 @@ browser ──► kiwix-library :8080 ──► kiwix-serve :8080 (internal)
                  └── everything else    proxied to kiwix-serve (reading, search, OPDS)
 ```
 
-- Books live in one folder (`ZIM_DIR`) together with `library.xml`. The front end adds and removes books with `kiwix-manage`. `kiwix-serve` runs with `--monitorLibrary`, so changes show up without a restart.
+- Books live in one folder (`ZIM_DIR`) together with `library.opds`. The front end adds and removes books with `kiwix-manage`. `kiwix-serve` runs with `--monitorLibrary`, so changes show up without a restart.
 - Downloads come only from Kiwix's own servers and mirrors. Each file is checked against the SHA-256 in its Kiwix metalink before it is added.
 - **Rename** changes the display title only. The file name stays the same, so automatic updates keep working. Titles are stored in `ZIM_DIR/.titles.json`.
 - **Remove** asks for confirmation, unregisters the book and deletes its file.
@@ -138,7 +138,7 @@ browser ──► kiwix-library :8080 ──► kiwix-serve :8080 (internal)
 - **Maps**: the Map Store reads the public StreetZim catalogue page (cached for 6 hours). **Get** looks up the map's file on archive.org, downloads `osm-<area>-<YYYY-MM-DD>.zim` only from archive.org, checks it against archive.org's SHA-1 and adds it to the library, where it shows on the **Maps** shelf. Opening a map loads StreetZim's MapLibre viewer from inside the ZIM, so search, directions and the map itself work offline. The weekly update check also gets newer releases of maps you have and deletes the older file once the new one is live. Map data is © OpenStreetMap contributors (ODbL); the optional satellite layer comes from EOxCloudless, which is for non-commercial use.
 - **Links**: **New Link** at the bottom of the sidebar adds a page with a name, an address and how it opens: **In a New Tab**, or **Inside the Library**, where the page fills the window next to the sidebar with **Reload** and **Open in New Tab** buttons. Each link's **•••** menu can edit, move or remove it. Links are saved in `ZIM_DIR/.links.json`, so every device sees them. When you save a link the NAS opens the page once, to read its title, save its icon to `ZIM_DIR/.link-icons/` and check whether it allows being shown inside another page (`X-Frame-Options` and `Content-Security-Policy: frame-ancestors`). Many sites don't (DSM and Home Assistant, for example); those can only open in a new tab. Pages are never routed through the NAS: an embedded page loads straight from its own server in a sandboxed frame. Self-signed certificates are accepted for that one check, since only the page's headers, title and icon are read.
 - Files you add to or delete from the folder by hand are picked up within an hour.
-- `kiwix-serve` is pinned to version 3.8.2. Kiwix 4.0 no longer reads `library.xml`, so with `kiwix-tools:latest` the reader fails to start. If you set this up earlier, change the `kiwix` service's image to `ghcr.io/kiwix/kiwix-tools:3.8.2` and run `docker compose up -d`.
+- `kiwix-serve` is pinned to version 4.0.0, the same as the front end, because both use `library.opds`. **Updating from a version that used `library.xml`:** Kiwix 4 no longer reads that file. In your `docker-compose.yml`, change the `kiwix` service's image to `ghcr.io/kiwix/kiwix-tools:4.0.0` and both `library.xml` paths to `library.opds`, and update the front end at the same time. It builds `library.opds` from the `.zim` files in the folder on first start. The old `library.xml` is left alone and no longer used.
 
 ## Configuration
 
@@ -146,7 +146,7 @@ Environment variables of the `library` service:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `ZIM_DIR` | `/zims` | Folder with the `.zim` files and `library.xml` |
+| `ZIM_DIR` | `/zims` | Folder with the `.zim` files and `library.opds` |
 | `KIWIX_UPSTREAM` | `kiwix:8080` | Address of `kiwix-serve` |
 | `EPUB_FOLDERS` | `/folders` | Where folders that can be picked in **EPUB Folders** are mounted |
 | `PORT` | `8080` | Port the front end listens on |

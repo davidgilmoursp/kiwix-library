@@ -7,7 +7,7 @@
   Kiwix page stays available at /classic.
 - The Book Store browses library.kiwix.org and downloads chosen ZIM files
   straight into ZIM_DIR, verifies their SHA-256 from the Kiwix metalink and
-  registers them in library.xml (kiwix-serve runs with --monitorLibrary).
+  registers them in library.opds (kiwix-serve runs with --monitorLibrary).
 - Books can be renamed (display title only), downloaded, or removed, and
   newer versions of installed books are fetched automatically.
 
@@ -49,7 +49,7 @@ import maps
 import podcasts
 
 ZIM_DIR = os.environ.get("ZIM_DIR", "/zims")
-LIBRARY = os.path.join(ZIM_DIR, "library.xml")
+LIBRARY = os.path.join(ZIM_DIR, "library.opds")
 DL_DIR = os.path.join(ZIM_DIR, ".downloads")
 UPSTREAM = os.environ.get("KIWIX_UPSTREAM", "kiwix:8080")
 CATALOG = "https://library.kiwix.org"
@@ -74,14 +74,26 @@ def fetch(url, timeout=30):
         return r.read()
 
 
-# ---------------------------------------------------------------- library.xml
+# ---------------------------------------------------------------- library.opds
+def entries():
+    """(id, path) of every book in the library file."""
+    atom = "{http://www.w3.org/2005/Atom}"
+    out = []
+    for e in ET.parse(LIBRARY).getroot().iter(atom + "entry"):
+        for l in e.iter(atom + "link"):
+            if (l.get("rel") or "").startswith("http://opds-spec.org/acquisition") and l.get("type") == "application/x-zim":
+                out.append((e.findtext(atom + "id", "").replace("urn:uuid:", ""), l.get("href", "")))
+                break
+    return out
+
+
 def library_books():
-    """Return set of zim basenames registered in library.xml."""
+    """Return set of zim basenames registered in library.opds."""
     try:
-        root = ET.parse(LIBRARY).getroot()
+        found = entries()
     except Exception:
         return set()
-    return {os.path.basename(b.get("path", "")) for b in root.iter("book")}
+    return {os.path.basename(path) for _, path in found}
 
 
 def manage_add(path):
@@ -91,17 +103,17 @@ def manage_add(path):
 
 
 def sync_library():
-    """Register any finished .zim in ZIM_DIR that library.xml doesn't know."""
+    """Register any finished .zim in ZIM_DIR that library.opds doesn't know."""
     os.makedirs(DL_DIR, exist_ok=True)
     # forget books whose file was deleted from the folder by hand
     try:
-        root = ET.parse(LIBRARY).getroot()
-        for b in root.iter("book"):
-            if not os.path.exists(os.path.join(ZIM_DIR, os.path.basename(b.get("path", "")))):
+        found = entries()
+        for bid, bpath in found:
+            if not os.path.exists(os.path.join(ZIM_DIR, os.path.basename(bpath))):
                 with lib_lock:
-                    subprocess.run(["kiwix-manage", LIBRARY, "remove", b.get("id")],
+                    subprocess.run(["kiwix-manage", LIBRARY, "remove", bid],
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                print("unregistered missing", b.get("path"), flush=True)
+                print("unregistered missing", bpath, flush=True)
     except Exception:
         pass
     known = library_books()
@@ -114,7 +126,7 @@ def sync_library():
                 print("could not register", f, e.stderr.decode(errors="ignore"), flush=True)
     if not os.path.exists(LIBRARY):
         with open(LIBRARY, "w") as fh:
-            fh.write('<library version="20110515"></library>\n')
+            fh.write('<feed xmlns="http://www.w3.org/2005/Atom"></feed>\n')
 
 
 def on_nas():
@@ -142,16 +154,16 @@ def my_books():
     """id -> {file, base, size, added, title} for every book on the NAS."""
     out, titles, originals = {}, load_titles(), epub_folders.originals()
     try:
-        root = ET.parse(LIBRARY).getroot()
+        found = entries()
     except Exception:
         return out
-    for b in root.iter("book"):
-        f = os.path.basename(b.get("path", ""))
+    for bid, bpath in found:
+        f = os.path.basename(bpath)
         p = os.path.join(ZIM_DIR, f)
         if not os.path.exists(p):
             continue
         st = os.stat(p)
-        out[b.get("id")] = {"file": f, "base": base_of(f), "size": st.st_size, "added": int(st.st_mtime),
+        out[bid] = {"file": f, "base": base_of(f), "size": st.st_size, "added": int(st.st_mtime),
                             "title": titles.get(base_of(f), ""), "original": base_of(f) in originals}
     return out
 
@@ -442,12 +454,12 @@ def note(msg):
 
 def library_id(fname):
     try:
-        root = ET.parse(LIBRARY).getroot()
+        found = entries()
     except Exception:
         return None
-    for b in root.iter("book"):
-        if os.path.basename(b.get("path", "")) == fname:
-            return b.get("id")
+    for bid, bpath in found:
+        if os.path.basename(bpath) == fname:
+            return bid
     return None
 
 
